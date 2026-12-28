@@ -8,7 +8,6 @@ export interface ParsedProxy {
 }
 
 const credentialsBySession = new WeakMap<Session, ParsedProxy>();
-const credentialsByEndpoint = new Map<string, ParsedProxy>();
 let handlerInstalled = false;
 
 /** Parse a proxy URL and remove user-info before passing it to Chromium. */
@@ -49,12 +48,8 @@ export function parseProxyUrl(input: string): ParsedProxy {
 }
 
 export function setSessionProxyCredentials(ses: Session, parsed: ParsedProxy): void {
-  const previous = credentialsBySession.get(ses);
-  if (previous?.authKey) credentialsByEndpoint.delete(previous.authKey);
   if (parsed.username && parsed.password && parsed.authKey) {
     credentialsBySession.set(ses, parsed);
-    // Fallback is used by Electron requests that do not expose a WebContents.
-    credentialsByEndpoint.set(parsed.authKey, parsed);
   } else {
     credentialsBySession.delete(ses);
   }
@@ -65,10 +60,10 @@ export function installProxyAuthHandler(): void {
   handlerInstalled = true;
   app.on('login', (event, webContents: WebContents | null, _details, authInfo, callback) => {
     if (!authInfo.isProxy) return;
-    const endpoint = `${authInfo.host.toLowerCase().replace(/^\[|\]$/g, '')}:${authInfo.port}`;
-    const credentials = webContents
-      ? credentialsBySession.get(webContents.session)
-      : credentialsByEndpoint.get(endpoint);
+    // Proxy credentials are scoped to the requesting WebContents session.
+    // Do not fall back to a global host:port map: different accounts may
+    // legitimately use different credentials for the same proxy endpoint.
+    const credentials = webContents ? credentialsBySession.get(webContents.session) : undefined;
     if (!credentials?.username || !credentials.password) return;
     event.preventDefault();
     callback(credentials.username, credentials.password);
