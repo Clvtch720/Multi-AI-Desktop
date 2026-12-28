@@ -125,3 +125,16 @@ git commit -m "chore: release v1.6.6"
 git tag v1.6.6
 git push origin main --tags
 ```
+
+
+### Authenticated HTTP proxy configuration
+
+MuseDesk supports per-account proxy URLs. For an authenticated HTTP proxy, enter the URL in this form in the account's **Proxy** field:
+
+```text
+http://USERNAME:PASSWORD@HOST:PORT
+```
+
+The application strips the username and password before passing proxy rules to Chromium and supplies credentials when Electron reports an authenticated proxy challenge. URL-encode reserved characters in the username or password (for example, `@` as `%40` and `#` as `%23`). Do not share proxy URLs because they contain credentials.
+
+The proxy test uses the same authentication handling and checks the outbound IP. This implementation targets authenticated HTTP/HTTPS proxy endpoints; authenticated SOCKS5 is not supported by this integration. Confirm the protocol supplied by your proxy provider before configuring it.

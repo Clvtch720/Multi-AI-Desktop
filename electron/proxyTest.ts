@@ -1,5 +1,6 @@
 import { session } from 'electron';
 import type { ProxyTestResult } from '../src/types';
+import { parseProxyUrl, setSessionProxyCredentials } from './proxyAuth';
 
 export async function testProxy(proxyUrl: string): Promise<ProxyTestResult> {
   const partition = `proxy-test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -8,67 +9,56 @@ export async function testProxy(proxyUrl: string): Promise<ProxyTestResult> {
   try {
     const trimmed = proxyUrl.trim();
     if (trimmed) {
-      await ses.setProxy({ proxyRules: trimmed });
+      const parsed = parseProxyUrl(trimmed);
+      setSessionProxyCredentials(ses, parsed);
+      await ses.setProxy({ proxyRules: parsed.proxyRules });
     } else {
+      setSessionProxyCredentials(ses, { proxyRules: '' });
       await ses.setProxy({ mode: 'system' });
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    const start = Date.now();
-
-    try {
-      const res = await ses.fetch('https://ipwho.is/', {
-        signal: controller.signal,
-        headers: { 'User-Agent': 'MuseDesk-ProxyCheck/1.1' },
-      });
-      const latencyMs = Date.now() - start;
-      if (!res.ok) {
-        return { ok: false, error: `HTTP ${res.status}` };
+    const check = async (url: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      const started = Date.now();
+      try {
+        const response = await ses.fetch(url, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'MuseDesk-ProxyCheck/1.2' },
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return { data: await response.json(), latencyMs: Date.now() - started };
+      } finally {
+        clearTimeout(timer);
       }
-      const data = (await res.json()) as {
-        success?: boolean;
-        ip?: string;
-        country_code?: string;
-        country?: string;
-        city?: string;
+    };
+
+    let result: { data: any; latencyMs: number };
+    try {
+      result = await check('https://ipwho.is/');
+      if (result.data?.success === false) throw new Error('IP lookup service rejected the request');
+      const data = result.data as {
+        success?: boolean; ip?: string; country_code?: string; country?: string; city?: string;
       };
       const regionParts = [data.country_code || data.country, data.city].filter(Boolean);
-      return {
-        ok: true,
-        latencyMs,
-        ip: data.ip,
-        region: regionParts.join(' · ') || undefined,
-      };
+      return { ok: true, latencyMs: result.latencyMs, ip: data.ip, region: regionParts.join(' · ') || undefined };
     } catch {
-      // Fallback to ipify if ipwho.is is unreachable
-      const fallbackStart = Date.now();
-      const res2 = await ses.fetch('https://api.ipify.org?format=json', {
-        signal: controller.signal,
-      });
-      const latencyMs = Date.now() - fallbackStart;
-      if (!res2.ok) {
-        return { ok: false, error: `HTTP ${res2.status}` };
-      }
-      const data2 = (await res2.json()) as { ip?: string };
-      return {
-        ok: true,
-        latencyMs,
-        ip: data2.ip,
-      };
-    } finally {
-      clearTimeout(timer);
+      result = await check('https://api.ipify.org?format=json');
+      const data = result.data as { ip?: string };
+      return { ok: true, latencyMs: result.latencyMs, ip: data.ip };
     }
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : '代理连接失败',
+      error: err instanceof Error ? err.message : 'Proxy connection failed',
     };
   } finally {
     try {
+      setSessionProxyCredentials(ses, { proxyRules: '' });
       await ses.clearStorageData();
+      await ses.clearCache();
     } catch {
-      // Ignore temp session cleanup errors
+      // Ignore temporary session cleanup errors.
     }
   }
 }

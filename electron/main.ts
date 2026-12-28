@@ -37,6 +37,7 @@ import {
   verifyPin,
 } from './privacy';
 import { testProxy } from './proxyTest';
+import { installProxyAuthHandler } from './proxyAuth';
 import { QuickCaptureManager } from './quickCapture';
 import { ConfigStore } from './store';
 import { UpdateService } from './updater';
@@ -967,6 +968,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    installProxyAuthHandler();
     registerIpcHandlers();
     createWindow();
     installMacApplicationMenu(
