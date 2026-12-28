@@ -58,6 +58,7 @@ import {
   waitForComposerReady,
 } from './theater';
 import { configureSessionUserAgent, resolveUserAgentForUrl } from './userAgent';
+import { parseProxyUrl, setSessionProxyCredentials } from './proxyAuth';
 
 interface TabInstance {
   id: string;
@@ -322,8 +323,11 @@ export class ViewManager {
     this.appliedProxies.set(partition, effectiveProxy);
     const ses = session.fromPartition(partition);
     if (effectiveProxy) {
-      await ses.setProxy({ proxyRules: effectiveProxy });
+      const parsed = parseProxyUrl(effectiveProxy);
+      setSessionProxyCredentials(ses, parsed);
+      await ses.setProxy({ proxyRules: parsed.proxyRules });
     } else {
+      setSessionProxyCredentials(ses, { proxyRules: '' });
       await ses.setProxy({ mode: 'system' });
     }
   }
